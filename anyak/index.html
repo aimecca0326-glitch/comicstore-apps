@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>안약 타이머</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1220">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{
+    --bg:#0b1220; --panel:#141d2f; --panel2:#1b2740;
+    --fg:#eaf0fb; --dim:#93a3bd; --line:#26324a;
+    --accent:#4fd1c5; --warn:#fbbf24;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%}
+  body{
+    background:var(--bg); color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+    display:flex; flex-direction:column;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    overscroll-behavior:none; -webkit-user-select:none; user-select:none;
+  }
+  header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 0}
+  header h1{font-size:16px;margin:0;font-weight:600;color:var(--dim)}
+  .spacer{width:46px}
+  .iconbtn{background:var(--panel);border:1px solid var(--line);color:var(--dim);
+    width:46px;height:46px;border-radius:13px;font-size:21px;display:grid;place-items:center;cursor:pointer}
+
+  main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 18px;gap:22px;min-height:0}
+
+  .dial{position:relative;width:min(76vw,300px);aspect-ratio:1}
+  .dial svg{width:100%;height:100%;transform:rotate(-90deg)}
+  .dial .track{fill:none;stroke:var(--panel2);stroke-width:13}
+  .dial .prog{fill:none;stroke:var(--accent);stroke-width:13;stroke-linecap:round;
+    transition:stroke-dashoffset .3s linear,stroke .3s}
+  .dial.ring .prog{animation:flash .8s ease-in-out infinite}
+  @keyframes flash{0%,100%{opacity:1}50%{opacity:.2}}
+  .dial .center{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+  .time{font-size:clamp(48px,17vw,74px);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-2px;line-height:1}
+  .sub{font-size:15px;color:var(--dim);margin-top:8px}
+
+  .controls{display:flex;gap:12px;padding:0 18px 8px}
+  button.big{flex:1;padding:24px 8px;border-radius:20px;border:1px solid var(--line);
+    background:var(--panel);color:var(--fg);font-size:22px;font-weight:700;cursor:pointer}
+  button.big.primary{background:var(--accent);border-color:var(--accent);color:#062018}
+  button.big.warnbtn{background:var(--warn);border-color:var(--warn);color:#2b1d00}
+
+  .hint{font-size:13px;color:var(--dim);text-align:center;padding:0 18px 16px;line-height:1.6;min-height:22px}
+  .hint b{color:var(--warn);font-weight:600}
+
+  .sheet{position:fixed;inset:0;background:rgba(3,7,16,.75);display:none;align-items:flex-end;z-index:50}
+  .sheet.open{display:flex}
+  .sheetbox{background:var(--panel);width:100%;max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;
+    padding:20px 18px calc(24px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+  .sheetbox h2{margin:0 0 4px;font-size:18px}
+  label{display:block;font-size:14px;color:var(--dim);margin:18px 0 7px}
+  input[type=number]{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--fg);
+    border-radius:12px;padding:14px;font-size:17px;font-family:inherit}
+  .row{display:flex;align-items:flex-start;gap:12px;margin:18px 0}
+  .row input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--accent);margin-top:2px}
+  .row span{font-size:15px;line-height:1.45}
+  .note{font-size:12.5px;color:var(--dim);line-height:1.6}
+  .sheet .close{width:100%;margin-top:20px;padding:16px;border-radius:14px;border:0;
+    background:var(--accent);color:#062018;font-size:17px;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="spacer"></div>
+  <h1>안약 타이머</h1>
+  <button class="iconbtn" id="setBtn" title="설정">⚙</button>
+</header>
+
+<main>
+  <div class="dial" id="dial">
+    <svg viewBox="0 0 200 200">
+      <circle class="track" cx="100" cy="100" r="87"></circle>
+      <circle class="prog" id="prog" cx="100" cy="100" r="87" stroke-dashoffset="0"></circle>
+    </svg>
+    <div class="center">
+      <div>
+        <div class="time" id="time">5:00</div>
+        <div class="sub" id="subLabel">준비됨</div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="controls">
+  <button class="big primary" id="mainBtn">시작</button>
+</div>
+<div class="hint" id="hint"></div>
+
+<div class="sheet" id="sheet">
+  <div class="sheetbox">
+    <h2>설정</h2>
+
+    <label>타이머 시간 (분)</label>
+    <input type="number" id="minInput" min="1" max="60" step="1" inputmode="numeric">
+
+    <div class="row">
+      <input type="checkbox" id="wakeInput">
+      <span>타이머 도는 동안 화면 켜두기
+        <div class="note">이걸 켜두면 알람이 확실히 울립니다. 끄면 화면이 꺼진 뒤 알람을 놓칠 수 있습니다.</div>
+      </span>
+    </div>
+
+    <div class="row">
+      <input type="checkbox" id="voiceInput">
+      <span>시간 되면 음성으로 알려주기
+        <div class="note">"시간 됐습니다" 라고 말해줍니다.</div>
+      </span>
+    </div>
+
+    <button class="close" id="closeSet">저장하고 닫기</button>
+  </div>
+</div>
+
+<script>
+/* ================= 설정 ================= */
+var DEF = { min:5, wake:true, voice:true };
+var cfg = loadCfg();
+function loadCfg(){
+  try{ return Object.assign({}, DEF, JSON.parse(localStorage.getItem("eyedrop.cfg2") || "{}")); }
+  catch(e){ return Object.assign({}, DEF); }
+}
+function saveCfg(){ try{ localStorage.setItem("eyedrop.cfg2", JSON.stringify(cfg)); }catch(e){} }
+function totalMs(){ return cfg.min * 60 * 1000; }
+
+/* ================= 상태 ================= */
+var IDLE = "idle", RUN = "run", ALARM = "alarm";
+var state = IDLE;
+var endAt = 0;
+var tick = null, fireTimer = null;
+
+function $(id){ return document.getElementById(id); }
+var el = { time:$("time"), sub:$("subLabel"), prog:$("prog"), dial:$("dial"),
+           main:$("mainBtn"), hint:$("hint") };
+var CIRC = 2 * Math.PI * 87;
+el.prog.setAttribute("stroke-dasharray", CIRC);
+
+/* ================= 소리 =================
+   알람이 울릴 때만 소리를 낸다. 평소에는 아무 소리도 내지 않는다. */
+var ac = null;
+function audio(){
+  try{
+    if(!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    if(ac.state === "suspended") ac.resume();
+  }catch(e){}
+  return ac;
+}
+function beep(t, freq, dur, vol){
+  var o = ac.createOscillator(), g = ac.createGain();
+  o.type = "sine"; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(ac.destination);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+/* 알람 소리를 진짜 오디오 파일(WAV)로 만들어 <audio> 로 재생한다.
+   이렇게 해야 안드로이드가 "음악 재생"으로 인정해서 오디오 우선권을 주고,
+   유튜브 같은 다른 앱 소리가 비켜준다. Web Audio 로만 내면 그냥 섞여버린다. */
+var alarmUrl = null, alarmEl = null, alarmTimeout = null;
+
+function buildAlarmWav(){
+  if(alarmUrl) return alarmUrl;
+  var sr = 22050;
+  var cycle = 1.25;                                  // 한 마디 길이(초)
+  var n = Math.round(sr * cycle);
+  var pcm = new Int16Array(n);
+
+  // 삐- 삐- 삐- 하고 세 번 울리고 잠깐 쉬는 한 마디를 만든다
+  var notes = [ {at:0.00, f:880}, {at:0.24, f:1245}, {at:0.48, f:880} ];
+  var dur = 0.19;
+  for(var k = 0; k < notes.length; k++){
+    var s0 = Math.round(notes[k].at * sr), len = Math.round(dur * sr);
+    for(var i = 0; i < len; i++){
+      var t = i / sr;
+      // 시작과 끝을 부드럽게 (딱딱거리는 잡음 방지)
+      var env = Math.min(1, t / 0.008, (dur - t) / 0.02);
+      if(env < 0) env = 0;
+      // 기본음 + 3배음 -> 얇고 날카로워서 다른 소리를 뚫고 들린다
+      var v = Math.sin(2*Math.PI*notes[k].f*t) * 0.72
+            + Math.sin(2*Math.PI*notes[k].f*3*t) * 0.20;
+      pcm[s0 + i] = Math.max(-32767, Math.min(32767, v * env * 32767));
+    }
+  }
+
+  // 낼 수 있는 최대 음량까지 끌어올린다 (다른 앱 소리에 묻히지 않게)
+  var peak = 0;
+  for(var q = 0; q < n; q++){ var av = Math.abs(pcm[q]); if(av > peak) peak = av; }
+  if(peak > 0){
+    var boost = 31500 / peak;
+    for(var w = 0; w < n; w++) pcm[w] = Math.max(-32767, Math.min(32767, pcm[w] * boost));
+  }
+
+  // WAV 헤더 붙이기
+  var bytes = new Uint8Array(44 + pcm.length * 2);
+  var dv = new DataView(bytes.buffer);
+  function str(off, s){ for(var i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); }
+  str(0, "RIFF");  dv.setUint32(4, 36 + pcm.length*2, true);  str(8, "WAVE");
+  str(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true); dv.setUint32(24, sr, true);
+  dv.setUint32(28, sr*2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  str(36, "data"); dv.setUint32(40, pcm.length*2, true);
+  for(var j = 0; j < pcm.length; j++) dv.setInt16(44 + j*2, pcm[j], true);
+
+  alarmUrl = URL.createObjectURL(new Blob([bytes], { type:"audio/wav" }));
+  return alarmUrl;
+}
+
+function alarmSound(){
+  var played = false;
+  try{
+    if(!alarmEl){
+      alarmEl = new Audio(buildAlarmWav());
+      alarmEl.loop = true;
+      alarmEl.volume = 1.0;
+      alarmEl.preload = "auto";
+    }
+    alarmEl.currentTime = 0;
+    var p = alarmEl.play();
+    played = true;
+    if(p && p.catch) p.catch(function(){ played = false; beepFallback(); });
+  }catch(e){ played = false; }
+  if(!played) beepFallback();
+
+  clearTimeout(alarmTimeout);
+  alarmTimeout = setTimeout(stopAlarm, 60000);       // 1분 뒤에는 알아서 멈춘다
+  vibrate([500,200,500,200,500,200,800]);
+}
+
+function beepFallback(){                              // 파일 재생이 막히면 예전 방식으로
+  try{
+    var a = audio(); if(!a) return;
+    var t = a.currentTime;
+    for(var i = 0; i < 12; i++){
+      beep(t + i*0.85,        880,  0.2, 0.7);
+      beep(t + i*0.85 + 0.24, 1245, 0.2, 0.7);
+      beep(t + i*0.85 + 0.48, 880,  0.2, 0.7);
+    }
+  }catch(e){}
+}
+
+function stopAlarm(){
+  clearTimeout(alarmTimeout);
+  try{ if(alarmEl){ alarmEl.pause(); alarmEl.currentTime = 0; } }catch(e){}
+  vibrate(0);
+}
+function vibrate(p){ try{ if(navigator.vibrate) navigator.vibrate(p); }catch(e){} }
+
+/* ================= 음성 안내 ================= */
+var koVoice = null;
+function pickVoice(){
+  try{
+    var vs = speechSynthesis.getVoices();
+    for(var i = 0; i < vs.length; i++){
+      if(vs[i].lang && vs[i].lang.toLowerCase().indexOf("ko") === 0){ koVoice = vs[i]; return; }
+    }
+  }catch(e){}
+}
+if("speechSynthesis" in window){ pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function say(text){
+  if(!cfg.voice || !("speechSynthesis" in window)) return;
+  try{
+    speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = "ko-KR"; u.rate = 0.95;
+    if(koVoice) u.voice = koVoice;
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+
+/* ================= 화면 켜두기 ================= */
+var wakeLock = null;
+function wakeOn(){
+  if(!cfg.wake || !("wakeLock" in navigator)) return;
+  navigator.wakeLock.request("screen").then(function(w){
+    wakeLock = w;
+    w.addEventListener("release", function(){ wakeLock = null; });
+  }).catch(function(){});
+}
+function wakeOff(){ if(wakeLock){ try{ wakeLock.release(); }catch(e){} wakeLock = null; } }
+
+/* ================= 알림 ================= */
+function askNotify(){
+  try{
+    if("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  }catch(e){}
+}
+function showNotify(){
+  try{
+    if(!("Notification" in window) || Notification.permission !== "granted") return;
+    var opt = {
+      body: cfg.min + "분 지났습니다. 다음 안약을 넣으세요.",
+      icon: "icon-192.png", badge: "icon-192.png",
+      tag: "eyedrop", renotify: true, requireInteraction: true,
+      vibrate: [500,200,500,200,500]
+    };
+    if(navigator.serviceWorker){
+      navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("안약 시간", opt); })
+        .catch(function(){ new Notification("안약 시간", opt); });
+    }else{
+      new Notification("안약 시간", opt);
+    }
+  }catch(e){}
+}
+function tellWorker(type, at){
+  try{
+    if(navigator.serviceWorker && navigator.serviceWorker.controller){
+      navigator.serviceWorker.controller.postMessage({ type:type, at:at, min:cfg.min });
+    }
+  }catch(e){}
+}
+
+/* ================= 타이머 ================= */
+function start(){
+  audio();
+  askNotify();
+  stopAlarm();
+  clearTimeout(fireTimer); clearInterval(tick);
+  try{ speechSynthesis.cancel(); }catch(e){}
+
+  state = RUN;
+  endAt = Date.now() + totalMs();
+  saveRunning();
+  wakeOn();
+  tellWorker("schedule", endAt);
+  vibrate(50);
+
+  tick = setInterval(function(){
+    if(state !== RUN) return;
+    if(Date.now() >= endAt) fire();
+    else render();
+  }, 250);
+  fireTimer = setTimeout(function(){ if(state === RUN) fire(); }, totalMs());
+
+  render();
+}
+
+function fire(){
+  clearInterval(tick); clearTimeout(fireTimer);
+  state = ALARM;
+  clearRunning();
+  wakeOff();
+  tellWorker("cancel", 0);
+  alarmSound();
+  showNotify();
+  render();
+  say("시간 됐습니다. 안약 넣으세요");
+}
+
+function reset(){
+  clearInterval(tick); clearTimeout(fireTimer);
+  stopAlarm();
+  try{ speechSynthesis.cancel(); }catch(e){}
+  state = IDLE; endAt = 0;
+  clearRunning();
+  wakeOff(); tellWorker("cancel", 0);
+  vibrate(0);
+  render();
+}
+
+/* 앱이 강제로 닫혔다가 다시 열려도 타이머를 이어간다 */
+function saveRunning(){ try{ localStorage.setItem("eyedrop.endAt", String(endAt)); }catch(e){} }
+function clearRunning(){ try{ localStorage.removeItem("eyedrop.endAt"); }catch(e){} }
+function restoreRunning(){
+  var saved = 0;
+  try{ saved = parseInt(localStorage.getItem("eyedrop.endAt") || "0", 10); }catch(e){}
+  if(!saved) return false;
+  if(Date.now() >= saved){                 // 자리를 비운 사이에 시간이 다 됐다
+    clearRunning();
+    state = ALARM;
+    render();
+    el.hint.innerHTML = '⏰ <b>시간이 이미 지났습니다</b> — 자리를 비운 사이에 ' + cfg.min + '분이 지났어요';
+    return true;
+  }
+  endAt = saved;                           // 아직 도는 중이면 이어서 센다
+  state = RUN;
+  wakeOn();
+  tellWorker("schedule", endAt);
+  tick = setInterval(function(){
+    if(state !== RUN) return;
+    if(Date.now() >= endAt) fire();
+    else render();
+  }, 250);
+  fireTimer = setTimeout(function(){ if(state === RUN) fire(); }, endAt - Date.now());
+  render();
+  return true;
+}
+
+document.addEventListener("visibilitychange", function(){
+  if(document.visibilityState !== "visible") return;
+  if(state === RUN){
+    audio();
+    if(Date.now() >= endAt){ fire(); return; }
+    wakeOn();
+  }
+  render();
+});
+
+/* ================= 화면 ================= */
+function mmss(ms){
+  var s = Math.max(0, Math.ceil(ms / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+function render(){
+  el.dial.classList.toggle("ring", state === ALARM);
+
+  if(state === IDLE){
+    el.time.textContent = cfg.min + ":00";
+    el.sub.textContent = "준비됨";
+    el.prog.style.strokeDashoffset = 0;
+    el.prog.style.stroke = "var(--panel2)";
+    el.main.textContent = "시작";
+    el.main.className = "big primary";
+    el.hint.innerHTML = "안약 넣고 <b>시작</b>을 누르세요";
+    return;
+  }
+  if(state === ALARM){
+    el.time.textContent = "0:00";
+    el.sub.textContent = "안약 넣으세요";
+    el.prog.style.strokeDashoffset = 0;
+    el.prog.style.stroke = "var(--warn)";
+    el.main.textContent = "다시 시작";
+    el.main.className = "big warnbtn";
+    return;
+  }
+  var left = Math.max(0, endAt - Date.now());
+  el.time.textContent = mmss(left);
+  el.sub.textContent = "남은 시간";
+  el.prog.style.stroke = "var(--accent)";
+  el.prog.style.strokeDashoffset = CIRC * (1 - left / totalMs());
+  el.main.textContent = "취소";
+  el.main.className = "big";
+  el.hint.innerHTML = cfg.wake
+    ? "화면을 켜둔 채로 두세요 — 그래야 확실히 울립니다"
+    : "⚠️ <b>화면이 꺼지면 알람을 놓칠 수 있습니다</b>";
+}
+
+el.main.addEventListener("click", function(){
+  audio();
+  if(state === RUN) reset();
+  else start();
+});
+/* 알람이 울리는 중에 화면을 아무 데나 건드리면 소리가 멈춘다 */
+document.addEventListener("pointerdown", function(){
+  audio();
+  if(state === ALARM) stopAlarm();
+}, { passive:true });
+
+/* ================= 설정 시트 ================= */
+var sheet = $("sheet");
+$("setBtn").addEventListener("click", function(){
+  $("minInput").value = cfg.min;
+  $("wakeInput").checked = cfg.wake;
+  $("voiceInput").checked = cfg.voice;
+  sheet.classList.add("open");
+});
+function closeSheet(){
+  cfg.min = Math.min(60, Math.max(1, parseInt($("minInput").value, 10) || 5));
+  cfg.wake = $("wakeInput").checked;
+  cfg.voice = $("voiceInput").checked;
+  saveCfg();
+  sheet.classList.remove("open");
+  render();
+}
+$("closeSet").addEventListener("click", closeSheet);
+sheet.addEventListener("click", function(e){ if(e.target === sheet) closeSheet(); });
+
+/* ================= 시작 ================= */
+if(!restoreRunning()) render();
+if("serviceWorker" in navigator){
+  window.addEventListener("load", function(){
+    navigator.serviceWorker.register("sw.js").catch(function(){});
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>코믹스토어 앱</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1220">
+<meta name="description" content="코믹스토어에서 만든 프로그램 모음">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{
+    --bg:#0b1220; --panel:#141d2f; --panel2:#1b2740;
+    --fg:#eaf0fb; --dim:#93a3bd; --line:#26324a;
+    --accent:#4fd1c5; --warn:#fbbf24; --off:#64748b;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--fg); min-height:100vh;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .wrap{max-width:640px;margin:0 auto;padding:28px 18px 60px}
+
+  header{margin-bottom:26px}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:-.5px}
+  .tag{font-size:14px;color:var(--dim);line-height:1.6}
+
+  .group{margin-top:30px}
+  .group h2{font-size:13px;color:var(--dim);font-weight:600;margin:0 0 12px;
+    letter-spacing:.8px;text-transform:uppercase}
+
+  .card{display:flex;align-items:center;gap:15px;background:var(--panel);
+    border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:11px;
+    text-decoration:none;color:inherit;transition:border-color .15s,background .15s}
+  .card:active{background:var(--panel2)}
+  .card.off{opacity:.62}
+  .card .ico{width:50px;height:50px;flex:none;border-radius:14px;background:var(--panel2);
+    display:grid;place-items:center;font-size:26px}
+  .card .body{flex:1;min-width:0}
+  .card .name{font-size:17px;font-weight:700;margin-bottom:3px}
+  .card .desc{font-size:13.5px;color:var(--dim);line-height:1.5;word-break:keep-all}
+  .card .go{color:var(--dim);font-size:20px;flex:none}
+
+  .badge{display:inline-block;font-size:11px;font-weight:700;padding:3px 8px;
+    border-radius:999px;margin-left:7px;vertical-align:2px;letter-spacing:.3px}
+  .badge.store{background:rgba(251,191,36,.16);color:var(--warn)}
+  .badge.soon{background:rgba(100,116,139,.2);color:var(--off)}
+
+  footer{margin-top:40px;text-align:center;font-size:12.5px;color:var(--off);line-height:1.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>코믹스토어 앱</h1>
+    <div class="tag">직접 만들어 쓰는 프로그램 모음</div>
+  </header>
+
+  <div id="list"></div>
+
+  <footer>
+    comicstore.co.kr<br>
+    <span id="storeNote"></span>
+  </footer>
+
+</div>
+
+<script>
+/* ==========================================================================
+   프로그램 목록 — 여기만 고치면 됩니다.
+
+   name  : 이름
+   desc  : 한 줄 설명
+   icon  : 이모지 하나
+   url   : 주소
+   where : "web"   인터넷 어디서나 열림
+           "store" 매장 안에서만 열림 (또는 Tailscale 연결 시)
+           "soon"  아직 준비 중 (눌러도 안 열림)
+   ========================================================================== */
+var APPS = [
+  {
+    name: "안약 타이머",
+    desc: "안약 넣고 다음 약까지 5분 재는 타이머. 시간 되면 알람이 울립니다.",
+    icon: "💧",
+    url:  "./anyak/",
+    where:"web"
+  },
+  {
+    name: "코믹스캔",
+    desc: "만화책 바코드 찍어서 상품 등록하는 프로그램.",
+    icon: "📚",
+    url:  "http://100.76.42.74:5000/",
+    where:"store"
+  }
+  /* 새 프로그램은 위 형식 그대로 아래에 이어서 추가하세요.
+  ,{
+    name: "프로그램 이름",
+    desc: "무엇을 하는 프로그램인지 한 줄로",
+    icon: "🧰",
+    url:  "https://...",
+    where:"web"
+  }
+  */
+];
+
+var GROUPS = [
+  { key:"web",   title:"어디서나" },
+  { key:"store", title:"매장 전용" },
+  { key:"soon",  title:"준비 중" }
+];
+
+var list = document.getElementById("list");
+var hasStore = false;
+
+GROUPS.forEach(function(g){
+  var items = APPS.filter(function(a){ return (a.where || "web") === g.key; });
+  if(!items.length) return;
+  if(g.key === "store") hasStore = true;
+
+  var sec = document.createElement("div");
+  sec.className = "group";
+  var h = document.createElement("h2");
+  h.textContent = g.title;
+  sec.appendChild(h);
+
+  items.forEach(function(a){
+    var open = g.key !== "soon";
+    var card = document.createElement(open ? "a" : "div");
+    card.className = "card" + (open ? "" : " off");
+    if(open){ card.href = a.url; card.rel = "noopener"; }
+
+    var badge = "";
+    if(g.key === "store") badge = '<span class="badge store">매장 전용</span>';
+    if(g.key === "soon")  badge = '<span class="badge soon">준비 중</span>';
+
+    card.innerHTML =
+      '<div class="ico">' + (a.icon || "🔗") + '</div>' +
+      '<div class="body">' +
+        '<div class="name">' + esc(a.name) + badge + '</div>' +
+        '<div class="desc">' + esc(a.desc || "") + '</div>' +
+      '</div>' +
+      (open ? '<div class="go">›</div>' : '');
+    sec.appendChild(card);
+  });
+
+  list.appendChild(sec);
+});
+
+if(hasStore){
+  document.getElementById("storeNote").textContent =
+    "매장 전용 항목은 매장 안이거나 Tailscale이 연결돼 있어야 열립니다";
+}
+
+function esc(s){
+  return String(s == null ? "" : s)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+</script>
+</body>
+</html>
