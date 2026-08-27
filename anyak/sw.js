@@ -1,5 +1,5 @@
 /* 안약 타이머 - 오프라인 캐시 + 백그라운드 알림(가능한 범위에서) */
-const CACHE = "eyedrop-v8";
+const CACHE = "eyedrop-v9";
 const FILES = [
   "./",
   "./index.html",
@@ -98,26 +98,54 @@ async function ring() {
 /* ---- 푸시 수신 ----
    서버가 정해진 시각에 푸시를 쏘면, 안드로이드가 이 워커를 강제로 깨운다.
    앱이 꺼져 있어도, 화면이 꺼져 있어도 여기까지는 도달한다. */
-self.addEventListener("push", e => {
-  let body = "시간이 됐습니다. 다음 안약을 넣으세요.";
-  try {
-    if (e.data) {
-      const d = e.data.json();
-      if (d && d.body) body = d.body;
-    }
-  } catch (err) { /* 본문 없이 오는 게 기본이다 */ }
+/* 푸시에는 내용이 실려 있지 않다. 대신 앱이 적어둔 끝나는 시각을 읽어서
+   남은 시간을 스스로 계산한다. 이렇게 하면 본문 암호화가 필요 없다. */
+const STATE_CACHE = "eyedrop-state";
+const STATE_KEY = "./timer-state";
 
-  e.waitUntil(
-    self.registration.showNotification("안약 시간", {
-      body,
+async function readState() {
+  try {
+    const c = await caches.open(STATE_CACHE);
+    const r = await c.match(STATE_KEY);
+    return r ? await r.json() : null;
+  } catch (e) { return null; }
+}
+
+async function clearState() {
+  try { (await caches.open(STATE_CACHE)).delete(STATE_KEY); } catch (e) {}
+}
+
+self.addEventListener("push", e => {
+  e.waitUntil((async () => {
+    const st = await readState();
+    const left = st && st.endAt ? st.endAt - Date.now() : 0;
+
+    // 시간이 다 됐다 -> 진짜 알람
+    if (left <= 3000) {
+      await clearState();
+      return self.registration.showNotification("안약 시간", {
+        body: "시간이 됐습니다. 다음 안약을 넣으세요.",
+        icon: "icon-192.png",
+        badge: "icon-192.png",
+        tag: "eyedrop",
+        renotify: true,
+        requireInteraction: true,
+        vibrate: [500, 200, 500, 200, 500]
+      });
+    }
+
+    // 아직 남았다 -> 남은 시간만 조용히 고쳐 띄운다 (소리·진동 없음)
+    const mins = Math.ceil(left / 60000);
+    return self.registration.showNotification("안약 타이머", {
+      body: mins + "분 남았습니다",
       icon: "icon-192.png",
       badge: "icon-192.png",
       tag: "eyedrop",
-      renotify: true,
-      requireInteraction: true,
-      vibrate: [500, 200, 500, 200, 500]
-    })
-  );
+      renotify: false,
+      silent: true,
+      requireInteraction: true
+    });
+  })());
 });
 
 self.addEventListener("notificationclick", e => {

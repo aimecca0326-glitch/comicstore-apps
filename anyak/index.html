@@ -111,6 +111,13 @@
     </div>
 
     <div class="row">
+      <input type="checkbox" id="countInput">
+      <span>남은 시간을 알림창에 표시
+        <div class="note">잠금화면과 상단바에 "3분 남음" 이 뜹니다. 1분마다 갱신됩니다.</div>
+      </span>
+    </div>
+
+    <div class="row">
       <input type="checkbox" id="voiceInput">
       <span>시간 되면 음성으로 알려주기
         <div class="note">"시간 됐습니다" 라고 말해줍니다.</div>
@@ -134,7 +141,7 @@
 
 <script>
 /* ================= 설정 ================= */
-var DEF = { min:5, wake:true, voice:true };
+var DEF = { min:5, wake:true, voice:true, count:true };
 var cfg = loadCfg();
 function loadCfg(){
   try{ return Object.assign({}, DEF, JSON.parse(localStorage.getItem("eyedrop.cfg2") || "{}")); }
@@ -381,7 +388,7 @@ function pushSchedule(minutes){
     return fetch(PUSH_SERVER + "/schedule", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subscription: sub.toJSON(), minutes: minutes })
+      body: JSON.stringify({ subscription: sub.toJSON(), minutes: minutes, countdown: cfg.count })
     });
   }).then(function(res){
     if(res && res.ok) pushMark(true, "");
@@ -405,6 +412,33 @@ function pushCancel(){
   }).catch(function(){});
 }
 
+/* 서비스워커가 남은 시간을 계산할 수 있게 끝나는 시각을 적어둔다.
+   푸시에는 내용이 안 실려 오기 때문에 워커가 여기서 읽어간다. */
+var STATE_CACHE = "eyedrop-state", STATE_KEY = "./timer-state";
+
+function writeState(endAtMs){
+  try{
+    caches.open(STATE_CACHE).then(function(c){
+      c.put(STATE_KEY, new Response(JSON.stringify({ endAt: endAtMs }),
+            { headers: { "Content-Type": "application/json" } }));
+    });
+  }catch(e){}
+}
+function clearState(){
+  try{ caches.open(STATE_CACHE).then(function(c){ c.delete(STATE_KEY); }); }catch(e){}
+}
+
+/* 타이머를 끄면 알림창에 남아 있던 카운트다운도 치운다 */
+function closeNotifications(){
+  try{
+    navigator.serviceWorker.ready.then(function(reg){
+      reg.getNotifications({ tag: "eyedrop" }).then(function(list){
+        list.forEach(function(n){ n.close(); });
+      });
+    });
+  }catch(e){}
+}
+
 var pushOk = null, pushWhy = "";
 function pushMark(ok, why){
   pushOk = ok; pushWhy = why || "";
@@ -423,6 +457,7 @@ function start(){
   saveRunning();
   wakeOn();
   tellWorker("schedule", endAt);
+  writeState(endAt);
   pushMark(null, "");
   askNotify().then(function(){ if(state === RUN) pushSchedule(cfg.min); });
   vibrate(50);
@@ -444,6 +479,7 @@ function fire(){
   wakeOff();
   tellWorker("cancel", 0);
   pushCancel();
+  clearState();
   alarmSound();
   showNotify();
   render();
@@ -456,7 +492,7 @@ function reset(){
   try{ speechSynthesis.cancel(); }catch(e){}
   state = IDLE; endAt = 0;
   clearRunning();
-  wakeOff(); tellWorker("cancel", 0); pushCancel();
+  wakeOff(); tellWorker("cancel", 0); pushCancel(); clearState(); closeNotifications();
   vibrate(0);
   render();
 }
@@ -560,12 +596,13 @@ document.addEventListener("pointerdown", function(){
 
 /* ================= 설정 시트 ================= */
 var sheet = $("sheet");
-var APP_VERSION = "2026-08-27 푸시-2";
+var APP_VERSION = "2026-08-27 카운트다운";
 
 $("setBtn").addEventListener("click", function(){
   $("minInput").value = cfg.min;
   $("wakeInput").checked = cfg.wake;
   $("voiceInput").checked = cfg.voice;
+  $("countInput").checked = cfg.count;
 
   $("verLabel").textContent = APP_VERSION;
   $("addrLabel").textContent = location.host + location.pathname;
@@ -620,6 +657,7 @@ function closeSheet(){
   cfg.min = Math.min(60, Math.max(1, parseInt($("minInput").value, 10) || 5));
   cfg.wake = $("wakeInput").checked;
   cfg.voice = $("voiceInput").checked;
+  cfg.count = $("countInput").checked;
   saveCfg();
   sheet.classList.remove("open");
   render();
