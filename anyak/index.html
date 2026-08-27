@@ -289,10 +289,15 @@ function wakeOn(){
 function wakeOff(){ if(wakeLock){ try{ wakeLock.release(); }catch(e){} wakeLock = null; } }
 
 /* ================= 알림 ================= */
+/* 권한을 물어보고, 답이 나온 뒤에 이어서 진행할 수 있게 약속(Promise)을 돌려준다.
+   예전에는 물어보는 것과 동시에 푸시 예약을 걸어서 첫 실행이 항상 실패했다. */
 function askNotify(){
   try{
-    if("Notification" in window && Notification.permission === "default") Notification.requestPermission();
-  }catch(e){}
+    if(!("Notification" in window)) return Promise.resolve("unsupported");
+    if(Notification.permission !== "default") return Promise.resolve(Notification.permission);
+    var r = Notification.requestPermission();
+    return (r && r.then) ? r : new Promise(function(done){ Notification.requestPermission(done); });
+  }catch(e){ return Promise.resolve("error"); }
 }
 function showNotify(){
   try{
@@ -326,9 +331,16 @@ function tellWorker(type, at){
 var PUSH_SERVER = "https://anyak-push.anyak-push.workers.dev";   // 비어 있으면 푸시 없이 동작한다.
 var VAPID_PUBLIC = "BE5sKkJPjzRk07WHd49C1eQKfgH30P3pRHeoYA-6XI2aNA21Oxa84sp2_9_LzG3p9J0l7096QiCPXJ0Yc8sPmlA";
 
-function pushAvailable(){
-  return !!(PUSH_SERVER && "serviceWorker" in navigator && "PushManager" in window
-            && "Notification" in window && Notification.permission === "granted");
+/* 푸시를 쓸 수 있는 상태인지 확인하고, 안 되면 그 이유를 돌려준다.
+   "" 를 돌려주면 쓸 수 있다는 뜻이다. */
+function pushBlockedReason(){
+  if(!PUSH_SERVER) return "서버 주소 없음";
+  if(!("serviceWorker" in navigator)) return "이 브라우저는 서비스워커를 지원하지 않음";
+  if(!("PushManager" in window)) return "이 브라우저는 푸시를 지원하지 않음";
+  if(!("Notification" in window)) return "이 브라우저는 알림을 지원하지 않음";
+  if(Notification.permission === "denied") return "알림 권한이 차단됨";
+  if(Notification.permission !== "granted") return "알림 권한 없음";
+  return "";
 }
 
 function b64ToBytes(s){
@@ -351,7 +363,9 @@ function getSubscription(){
 }
 
 function pushSchedule(minutes){
-  if(!pushAvailable()) return;
+  var why = pushBlockedReason();
+  if(why){ pushMark(false, why); return; }
+
   getSubscription().then(function(sub){
     return fetch(PUSH_SERVER + "/schedule", {
       method: "POST",
@@ -359,12 +373,15 @@ function pushSchedule(minutes){
       body: JSON.stringify({ subscription: sub.toJSON(), minutes: minutes })
     });
   }).then(function(res){
-    if(res && res.ok) pushMark(true);
-  }).catch(function(){ pushMark(false); });
+    if(res && res.ok) pushMark(true, "");
+    else pushMark(false, "서버 응답 " + (res ? res.status : "없음"));
+  }).catch(function(err){
+    pushMark(false, "연결 실패 (" + (err && err.message ? err.message : "원인 불명") + ")");
+  });
 }
 
 function pushCancel(){
-  if(!pushAvailable()) return;
+  if(pushBlockedReason()) return;
   navigator.serviceWorker.ready.then(function(reg){
     return reg.pushManager.getSubscription();
   }).then(function(sub){
@@ -377,13 +394,15 @@ function pushCancel(){
   }).catch(function(){});
 }
 
-var pushOk = null;
-function pushMark(ok){ pushOk = ok; if(state === RUN) render(); }
+var pushOk = null, pushWhy = "";
+function pushMark(ok, why){
+  pushOk = ok; pushWhy = why || "";
+  if(state === RUN) render();
+}
 
 /* ================= 타이머 ================= */
 function start(){
   audio();
-  askNotify();
   stopAlarm();
   clearTimeout(fireTimer); clearInterval(tick);
   try{ speechSynthesis.cancel(); }catch(e){}
@@ -393,7 +412,8 @@ function start(){
   saveRunning();
   wakeOn();
   tellWorker("schedule", endAt);
-  pushSchedule(cfg.min);
+  pushMark(null, "");
+  askNotify().then(function(){ if(state === RUN) pushSchedule(cfg.min); });
   vibrate(50);
 
   tick = setInterval(function(){
@@ -469,6 +489,9 @@ document.addEventListener("visibilitychange", function(){
 });
 
 /* ================= 화면 ================= */
+function esc(t){
+  return String(t == null ? "" : t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
 function mmss(ms){
   var s = Math.max(0, Math.ceil(ms / 1000));
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
@@ -502,11 +525,15 @@ function render(){
   el.prog.style.strokeDashoffset = CIRC * (1 - left / totalMs());
   el.main.textContent = "취소";
   el.main.className = "big";
-  el.hint.innerHTML = pushOk === true
-    ? "✅ 앱을 꺼도 알람이 옵니다"
-    : (cfg.wake
-        ? "화면을 켜둔 채로 두세요 — 그래야 확실히 울립니다"
-        : "⚠️ <b>화면이 꺼지면 알람을 놓칠 수 있습니다</b>");
+  if(pushOk === true){
+    el.hint.innerHTML = "✅ 앱을 꺼도 알람이 옵니다";
+  }else if(pushOk === false){
+    el.hint.innerHTML = "⚠️ <b>앱을 켜두세요</b> — 푸시 예약 실패: " + esc(pushWhy);
+  }else{
+    el.hint.innerHTML = cfg.wake
+      ? "화면을 켜둔 채로 두세요 — 그래야 확실히 울립니다"
+      : "⚠️ <b>화면이 꺼지면 알람을 놓칠 수 있습니다</b>";
+  }
 }
 
 el.main.addEventListener("click", function(){
