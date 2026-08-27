@@ -1,5 +1,5 @@
 /* 안약 타이머 - 오프라인 캐시 + 백그라운드 알림(가능한 범위에서) */
-const CACHE = "eyedrop-v5";
+const CACHE = "eyedrop-v6";
 const FILES = [
   "./",
   "./index.html",
@@ -94,6 +94,31 @@ async function ring() {
     timestamp: at
   });
 }
+
+/* ---- 푸시 수신 ----
+   서버가 정해진 시각에 푸시를 쏘면, 안드로이드가 이 워커를 강제로 깨운다.
+   앱이 꺼져 있어도, 화면이 꺼져 있어도 여기까지는 도달한다. */
+self.addEventListener("push", e => {
+  let body = "시간이 됐습니다. 다음 안약을 넣으세요.";
+  try {
+    if (e.data) {
+      const d = e.data.json();
+      if (d && d.body) body = d.body;
+    }
+  } catch (err) { /* 본문 없이 오는 게 기본이다 */ }
+
+  e.waitUntil(
+    self.registration.showNotification("안약 시간", {
+      body,
+      icon: "icon-192.png",
+      badge: "icon-192.png",
+      tag: "eyedrop",
+      renotify: true,
+      requireInteraction: true,
+      vibrate: [500, 200, 500, 200, 500]
+    })
+  );
+});
 
 self.addEventListener("notificationclick", e => {
   e.notification.close();
