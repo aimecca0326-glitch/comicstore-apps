@@ -118,6 +118,17 @@
     </div>
 
     <button class="close" id="closeSet">저장하고 닫기</button>
+
+    <div class="note" style="margin-top:18px;text-align:center">
+      버전 <b id="verLabel">-</b><br>
+      <span id="addrLabel"></span><br>
+      <span id="pushLabel"></span>
+    </div>
+    <button class="close" id="testPush"
+            style="background:var(--panel2);color:var(--fg);margin-top:12px;font-size:15px">
+      푸시 시험 (1분 뒤 알림)
+    </button>
+    <div class="note" id="testResult" style="text-align:center;margin-top:10px"></div>
   </div>
 </div>
 
@@ -549,11 +560,45 @@ document.addEventListener("pointerdown", function(){
 
 /* ================= 설정 시트 ================= */
 var sheet = $("sheet");
+var APP_VERSION = "2026-08-27 푸시";
+
 $("setBtn").addEventListener("click", function(){
   $("minInput").value = cfg.min;
   $("wakeInput").checked = cfg.wake;
   $("voiceInput").checked = cfg.voice;
+
+  $("verLabel").textContent = APP_VERSION;
+  $("addrLabel").textContent = location.host + location.pathname;
+  var why = pushBlockedReason();
+  $("pushLabel").innerHTML = why
+    ? "푸시: 사용 불가 — " + esc(why)
+    : "푸시: 사용 가능";
+  $("testResult").textContent = "";
+
   sheet.classList.add("open");
+});
+
+/* 1분 뒤 푸시를 바로 걸어보는 시험 버튼.
+   앱을 완전히 끄고 알림이 오는지 확인할 때 쓴다. */
+$("testPush").addEventListener("click", function(){
+  var box = $("testResult");
+  var why = pushBlockedReason();
+  if(why){ box.textContent = "안 됩니다 — " + why; return; }
+
+  box.textContent = "예약하는 중...";
+  getSubscription().then(function(sub){
+    return fetch(PUSH_SERVER + "/schedule", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subscription: sub.toJSON(), minutes: 1 })
+    });
+  }).then(function(res){
+    box.textContent = res.ok
+      ? "예약 완료. 앱을 완전히 끄고 1분만 기다려 보세요."
+      : "서버가 거절했습니다 (응답 " + res.status + ")";
+  }).catch(function(err){
+    box.textContent = "실패: " + (err && err.message ? err.message : "원인 불명");
+  });
 });
 function closeSheet(){
   cfg.min = Math.min(60, Math.max(1, parseInt($("minInput").value, 10) || 5));
