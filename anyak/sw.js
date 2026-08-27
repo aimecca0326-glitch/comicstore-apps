@@ -1,5 +1,5 @@
 /* 안약 타이머 - 오프라인 캐시 + 백그라운드 알림(가능한 범위에서) */
-const CACHE = "eyedrop-v7";
+const CACHE = "eyedrop-v8";
 const FILES = [
   "./",
   "./index.html",

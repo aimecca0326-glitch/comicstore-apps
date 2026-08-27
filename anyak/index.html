@@ -560,7 +560,7 @@ document.addEventListener("pointerdown", function(){
 
 /* ================= 설정 시트 ================= */
 var sheet = $("sheet");
-var APP_VERSION = "2026-08-27 푸시";
+var APP_VERSION = "2026-08-27 푸시-2";
 
 $("setBtn").addEventListener("click", function(){
   $("minInput").value = cfg.min;
@@ -573,6 +573,10 @@ $("setBtn").addEventListener("click", function(){
   $("pushLabel").innerHTML = why
     ? "푸시: 사용 불가 — " + esc(why)
     : "푸시: 사용 가능";
+  $("testPush").textContent =
+    (("Notification" in window) && Notification.permission === "default")
+      ? "알림 켜기 (먼저 눌러주세요)"
+      : "푸시 시험 (1분 뒤 알림)";
   $("testResult").textContent = "";
 
   sheet.classList.add("open");
@@ -582,6 +586,18 @@ $("setBtn").addEventListener("click", function(){
    앱을 완전히 끄고 알림이 오는지 확인할 때 쓴다. */
 $("testPush").addEventListener("click", function(){
   var box = $("testResult");
+
+  // 권한이 아직 없으면 여기서 대놓고 물어본다.
+  // 홈 화면 앱은 주소창이 없어서 크롬이 조용히 묻는 경우가 있고, 그러면 놓치기 쉽다.
+  if(("Notification" in window) && Notification.permission === "default"){
+    box.textContent = "알림 권한을 물어봅니다. '허용'을 눌러주세요.";
+    askNotify().then(function(p){
+      if(p === "granted"){ $("testPush").click(); }
+      else box.textContent = "권한을 못 받았습니다 (" + p + "). 폰 설정에서 크롬 알림을 켜주세요.";
+    });
+    return;
+  }
+
   var why = pushBlockedReason();
   if(why){ box.textContent = "안 됩니다 — " + why; return; }
 
