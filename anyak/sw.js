@@ -1,5 +1,5 @@
 /* 안약 타이머 - 오프라인 캐시 + 백그라운드 알림(가능한 범위에서) */
-const CACHE = "eyedrop-v9";
+const CACHE = "eyedrop-v10";
 const FILES = [
   "./",
   "./index.html",
@@ -16,7 +16,13 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      // 옛 버전 페이지 캐시만 지운다.
+      // 타이머 상태 저장소(eyedrop-state)까지 지우면 남은 시간을 못 읽어서
+      // 조용한 갱신 신호를 전부 알람으로 착각해 소리를 낸다.
+      .then(keys => Promise.all(
+        keys.filter(k => k.indexOf("eyedrop-v") === 0 && k !== CACHE)
+            .map(k => caches.delete(k))
+      ))
       .then(() => self.clients.claim())
   );
 });
@@ -83,6 +89,11 @@ async function ring() {
     if (c.visibilityState === "visible") return;
   }
 
+  // 푸시가 이미 울렸으면 두 번 울리지 않는다
+  const st = await readState();
+  if (st && st.done) return;
+  if (st) await markDone(st);
+
   await self.registration.showNotification("안약 시간", {
     body: alarmMin + "분 지났습니다. 다음 안약을 넣으세요.",
     icon: "icon-192.png",
@@ -111,39 +122,60 @@ async function readState() {
   } catch (e) { return null; }
 }
 
-async function clearState() {
-  try { (await caches.open(STATE_CACHE)).delete(STATE_KEY); } catch (e) {}
+async function markDone(st) {
+  try {
+    const c = await caches.open(STATE_CACHE);
+    await c.put(STATE_KEY, new Response(JSON.stringify({ endAt: st.endAt, done: true }),
+                { headers: { "Content-Type": "application/json" } }));
+  } catch (e) {}
+}
+
+function hhmm(ms) {
+  const d = new Date(ms);
+  return d.getHours() + "시 " + String(d.getMinutes()).padStart(2, "0") + "분";
+}
+
+/* 조용한 알림 — 소리도 진동도 없이 내용만 바꾼다 */
+function quiet(body) {
+  return self.registration.showNotification("안약 타이머", {
+    body,
+    icon: "icon-192.png",
+    badge: "icon-192.png",
+    tag: "eyedrop",
+    renotify: false,
+    silent: true,
+    requireInteraction: true,
+    vibrate: [0]
+  });
 }
 
 self.addEventListener("push", e => {
   e.waitUntil((async () => {
     const st = await readState();
-    const left = st && st.endAt ? st.endAt - Date.now() : 0;
 
-    // 시간이 다 됐다 -> 진짜 알람
-    if (left <= 3000) {
-      await clearState();
-      return self.registration.showNotification("안약 시간", {
-        body: "시간이 됐습니다. 다음 안약을 넣으세요.",
-        icon: "icon-192.png",
-        badge: "icon-192.png",
-        tag: "eyedrop",
-        renotify: true,
-        requireInteraction: true,
-        vibrate: [500, 200, 500, 200, 500]
-      });
+    // 적어둔 게 없으면 절대 알람을 울리지 않는다. 조용히 넘어간다.
+    if (!st || !st.endAt) return quiet("타이머가 진행 중이 아닙니다");
+
+    // 이미 울린 뒤에 늦게 도착한 신호 — 다시 울리지 않는다
+    if (st.done) return quiet("시간이 됐습니다. 안약을 넣으세요");
+
+    const left = st.endAt - Date.now();
+
+    // 아직 남았다 -> 남은 시간만 조용히 고쳐 띄운다
+    if (left > 3000) {
+      return quiet(Math.ceil(left / 60000) + "분 남았습니다  ·  " + hhmm(st.endAt) + " 알람");
     }
 
-    // 아직 남았다 -> 남은 시간만 조용히 고쳐 띄운다 (소리·진동 없음)
-    const mins = Math.ceil(left / 60000);
-    return self.registration.showNotification("안약 타이머", {
-      body: mins + "분 남았습니다",
+    // 시간이 다 됐다 -> 소리와 진동이 있는 진짜 알람 (한 번만)
+    await markDone(st);
+    return self.registration.showNotification("안약 시간", {
+      body: "시간이 됐습니다. 다음 안약을 넣으세요.",
       icon: "icon-192.png",
       badge: "icon-192.png",
       tag: "eyedrop",
-      renotify: false,
-      silent: true,
-      requireInteraction: true
+      renotify: true,
+      requireInteraction: true,
+      vibrate: [500, 200, 500, 200, 500]
     });
   })());
 });

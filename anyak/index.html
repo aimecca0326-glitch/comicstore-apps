@@ -416,10 +416,10 @@ function pushCancel(){
    푸시에는 내용이 안 실려 오기 때문에 워커가 여기서 읽어간다. */
 var STATE_CACHE = "eyedrop-state", STATE_KEY = "./timer-state";
 
-function writeState(endAtMs){
+function writeState(endAtMs, done){
   try{
     caches.open(STATE_CACHE).then(function(c){
-      c.put(STATE_KEY, new Response(JSON.stringify({ endAt: endAtMs }),
+      c.put(STATE_KEY, new Response(JSON.stringify({ endAt: endAtMs, done: !!done }),
             { headers: { "Content-Type": "application/json" } }));
     });
   }catch(e){}
@@ -479,7 +479,7 @@ function fire(){
   wakeOff();
   tellWorker("cancel", 0);
   pushCancel();
-  clearState();
+  writeState(endAt, true);
   alarmSound();
   showNotify();
   render();
@@ -596,7 +596,7 @@ document.addEventListener("pointerdown", function(){
 
 /* ================= 설정 시트 ================= */
 var sheet = $("sheet");
-var APP_VERSION = "2026-08-27 카운트다운";
+var APP_VERSION = "2026-08-27 카운트다운-2";
 
 $("setBtn").addEventListener("click", function(){
   $("minInput").value = cfg.min;
